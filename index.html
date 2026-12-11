@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="theme-color" content="#060a18">
+<meta name="robots" content="noindex,nofollow">
 <title>星愿圣诞树</title>
 <style>
   :root{
@@ -15,6 +16,9 @@
   }
   *{box-sizing:border-box;margin:0;padding:0;}
   html,body{height:100%;}
+  @supports (height: 100dvh){
+    html,body{height:100dvh;}
+  }
   body{
     background:radial-gradient(120% 90% at 50% 18%, var(--night2) 0%, var(--night) 62%, #03050d 100%);
     color:var(--ink);
@@ -34,7 +38,7 @@
     pointer-events:none;
   }
   #titleBlock{
-    position:absolute;top:11%;left:0;right:0;
+    position:absolute;top:calc(11% + env(safe-area-inset-top));left:0;right:0;
     display:flex;flex-direction:column;align-items:center;gap:10px;
     transition:opacity .8s ease, transform .8s ease;
   }
@@ -47,7 +51,7 @@
     font-size:12.5px;letter-spacing:.14em;color:rgba(248,242,228,.66);
   }
   #btnLight{
-    pointer-events:auto;position:absolute;bottom:13%;
+    pointer-events:auto;position:absolute;bottom:calc(13% + env(safe-area-inset-bottom));
     appearance:none;border:1px solid rgba(255,217,122,.5);
     background:linear-gradient(180deg, rgba(255,217,122,.16), rgba(255,217,122,.05));
     color:var(--gold);font-size:14px;letter-spacing:.22em;text-indent:.22em;
@@ -313,7 +317,8 @@
         depth: 0.55 + 0.45 * (Math.cos(ang) * 0.5 + 0.5)
       });
     }
-    treeStart = performance.now();
+    treeStart = performance.now() -
+      ((state.stage !== 'gather' || reduceMotion) ? TREE_GATHER_MS + 100 : 0);
   }
 
   function gatherProgress() {
@@ -384,12 +389,14 @@
     return { x: W / 2, y: H * 0.19 + 8 };
   }
 
+  var promptWishTimer = 0;
+
   function spawnWish(x, y) {
-    if (state.stage === 'lit' || state.stage === 'prompt') {
+    if (state.stage === 'lit') {
       advanceText();
       return;
     }
-    if (state.stage !== 'ending') return;
+    if (state.stage !== 'prompt' && state.stage !== 'ending') return;
     var now = performance.now();
     var top = treeTop();
     wishes.push({ x0: x, y0: y, x1: top.x, y1: top.y, start: now, dur: 900 });
@@ -400,6 +407,11 @@
       el('hint').textContent = COPY.wishLine;
       el('hint').style.letterSpacing = '.1em';
       el('hint').style.opacity = '1';
+    }
+    if (state.stage === 'prompt' && !promptWishTimer) {
+      promptWishTimer = setTimeout(function () {
+        showEnding(nowDate());
+      }, 1700);
     }
   }
 
@@ -450,22 +462,26 @@
       var tail = Math.max(0, u - 0.14);
       var head = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, u);
       var tailPos = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, tail);
-      ctx.beginPath();
-      for (k = 0; k <= 12; k++) {
-        uu = tail + (u - tail) * (k / 12);
-        pos = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, uu);
-        if (k === 0) ctx.moveTo(pos.x, pos.y); else ctx.lineTo(pos.x, pos.y);
+      if (!reduceMotion) {
+        ctx.beginPath();
+        for (k = 0; k <= 12; k++) {
+          uu = tail + (u - tail) * (k / 12);
+          pos = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, uu);
+          if (k === 0) ctx.moveTo(pos.x, pos.y); else ctx.lineTo(pos.x, pos.y);
+        }
+        var grad = ctx.createLinearGradient(tailPos.x, tailPos.y, head.x, head.y);
+        grad.addColorStop(0, 'rgba(255,217,122,0)');
+        grad.addColorStop(0.55, 'rgba(255,228,160,.5)');
+        grad.addColorStop(1, 'rgba(255,248,220,.95)');
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = 2.1;
+        ctx.lineCap = 'round';
+        ctx.globalAlpha = 1;
+        ctx.stroke();
       }
-      var grad = ctx.createLinearGradient(tailPos.x, tailPos.y, head.x, head.y);
-      grad.addColorStop(0, 'rgba(255,217,122,0)');
-      grad.addColorStop(0.55, 'rgba(255,228,160,.5)');
-      grad.addColorStop(1, 'rgba(255,248,220,.95)');
-      ctx.strokeStyle = grad;
-      ctx.lineWidth = 2.1;
-      ctx.lineCap = 'round';
-      ctx.globalAlpha = 1;
-      ctx.stroke();
+      ctx.globalAlpha = reduceMotion ? 0.55 : 1;
       ctx.drawImage(treeSprites[3], head.x - 6, head.y - 6, 12, 12);
+      ctx.globalAlpha = 1;
     }
 
     for (var j = 0; j < bursts.length; j++) {
@@ -568,11 +584,15 @@
       ev.stopPropagation();
       toggleMute();
     });
+    el('btnLight').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      lightUp();
+    });
     canvasEl.addEventListener('pointerdown', function (ev) {
       pointer.x = ev.clientX;
       pointer.y = ev.clientY;
       pointer.active = true;
-      if (state.stage === 'ending') {
+      if (state.stage === 'ending' || state.stage === 'prompt') {
         spawnWish(ev.clientX, ev.clientY);
         if (navigator.vibrate) {
           try { navigator.vibrate(8); } catch (e) { /* 忽略 */ }
@@ -581,6 +601,8 @@
         advanceText();
       }
     });
+    canvasEl.addEventListener('pointerup', function () { pointer.active = false; });
+    canvasEl.addEventListener('pointercancel', function () { pointer.active = false; });
     requestAnimationFrame(frame);
   }
 
@@ -640,8 +662,16 @@
 
   function showEnding(now) {
     state.stage = 'ending';
+    clearTimeout(promptWishTimer);
+    promptWishTimer = 0;
     el('textBlock').style.opacity = '0';
-    el('hint').style.opacity = '0';
+    if (wishLineShown) {
+      el('hint').textContent = COPY.wishLine;
+      el('hint').style.letterSpacing = '.1em';
+      el('hint').style.opacity = '.75';
+    } else {
+      el('hint').style.opacity = '0';
+    }
     var box = el('endingBlock');
     box.innerHTML = '';
     endingLinesFor(now || nowDate()).forEach(function (line, idx) {
@@ -853,8 +883,19 @@
     check('gatherProgress in 0..1', typeof window.__xmas.gatherProgress === 'function' &&
       window.__xmas.gatherProgress() >= 0 && window.__xmas.gatherProgress() <= 1);
 
-    lightUp();
-    check('lightUp -> lit, text 0', state.stage === 'lit' && state.textIndex === 0);
+    function tapCanvas(x, y) {
+      var ev;
+      try {
+        ev = new PointerEvent('pointerdown', { clientX: x, clientY: y, bubbles: true });
+      } catch (e) {
+        ev = new MouseEvent('pointerdown', { clientX: x, clientY: y, bubbles: true });
+      }
+      el('scene').dispatchEvent(ev);
+    }
+
+    /* 真实用户路径：点击「点亮星愿」 */
+    el('btnLight').click();
+    check('lightUp via real click', state.stage === 'lit' && state.textIndex === 0);
     check('btnLight hidden', el('btnLight').classList.contains('hide'));
     check('segment 0 in DOM', el('textA').textContent === COPY.segments[0].a &&
       el('textB').textContent === COPY.segments[0].b);
@@ -879,11 +920,17 @@
     window.AudioContext = origAC;
     check('audio failure tolerated', failOk && !!aud && aud.failed === true);
 
-    for (var i = 0; i < COPY.segments.length; i++) advanceText();
-    check('after 5 advances -> wishPrompt', state.stage === 'prompt' &&
+    for (var i = 0; i < COPY.segments.length; i++) tapCanvas(160, 420);
+    check('5 taps -> wishPrompt', state.stage === 'prompt' &&
       el('textA').textContent === COPY.wishPrompt);
+    var wc0 = state.wishCount;
+    tapCanvas(160, 300);
+    check('prompt tap spawns a wish', state.stage === 'prompt' &&
+      state.wishCount === wc0 + 1 &&
+      !!(window.__xmas.wishes && window.__xmas.wishes.length >= 1));
+    check('wishLine shown after wish', el('hint').textContent.indexOf('和你有关') >= 0);
     advanceText();
-    check('after 6 advances -> ending', state.stage === 'ending');
+    check('after wish -> ending', state.stage === 'ending');
     check('ending shows 喜欢你的小陆', el('endingBlock').innerText.indexOf('喜欢你的小陆') >= 0);
     check('ending has 一起过', el('endingBlock').innerText.indexOf('一起过') >= 0);
     check('ending 12-11 has 14 days', !!(window.__xmas.endingLinesFor &&
@@ -896,13 +943,13 @@
     state.textIndex = 0;
     state.wishCount = 0;
     showText(0);
-    spawnWish(10, 10);
+    tapCanvas(160, 420);
     check('tap while reading advances', state.wishCount === 0 && state.textIndex === 1);
 
     showEnding(new Date(2026, 11, 11));
     var w = state.wishCount;
-    spawnWish(100, 300);
-    check('wish at ending +1', state.wishCount === w + 1 &&
+    tapCanvas(160, 300);
+    check('ending tap wishes', state.wishCount === w + 1 &&
       !!(window.__xmas.wishes && window.__xmas.wishes.length >= 1));
     check('first wish shows wishLine', el('hint').textContent.indexOf('和你有关') >= 0);
     if (window.__xmas.stepWishes) window.__xmas.stepWishes(performance.now() + 5000);
@@ -944,6 +991,12 @@
       resizeCanvas();
       initSky();
       buildTree();
+      if (quality === 'mid') {
+        trimTree(0.78);
+      } else if (quality === 'low') {
+        trimTree(0.56);
+        snowflakes.length = Math.floor(snowflakes.length * 0.65);
+      }
     }, 160);
   }
   window.addEventListener('resize', onViewportResize);
