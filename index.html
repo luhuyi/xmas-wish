@@ -80,7 +80,7 @@
   #endingBlock{
     position:absolute;left:4%;right:4%;top:50%;transform:translateY(-50%);
     display:none;flex-direction:column;align-items:center;gap:10px;
-    pointer-events:auto;padding:34px 12px;border-radius:44px;
+    pointer-events:none;padding:34px 12px;border-radius:44px;
     background:radial-gradient(ellipse at center, rgba(3,6,14,.74), rgba(3,6,14,.4) 58%, rgba(3,6,14,0) 78%);
   }
   .ghostBtn{
@@ -355,6 +355,122 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /* ---------- 点星许愿 ---------- */
+  var wishes = [];
+  var bursts = [];
+  var wishLineShown = false;
+
+  function treeTop() {
+    return { x: W / 2, y: H * 0.19 + 8 };
+  }
+
+  function spawnWish(x, y) {
+    if (state.stage === 'lit' || state.stage === 'prompt') {
+      advanceText();
+      return;
+    }
+    if (state.stage !== 'ending') return;
+    var now = performance.now();
+    var top = treeTop();
+    wishes.push({ x0: x, y0: y, x1: top.x, y1: top.y, start: now, dur: 900 });
+    if (wishes.length > 6) wishes.shift();
+    state.wishCount += 1;
+    if (!wishLineShown) {
+      wishLineShown = true;
+      el('hint').textContent = COPY.wishLine;
+      el('hint').style.letterSpacing = '.1em';
+      el('hint').style.opacity = '1';
+    }
+  }
+
+  function createBurst(x, y, now) {
+    var parts = [];
+    var n = 40 + Math.floor(Math.random() * 25);
+    for (var i = 0; i < n; i++) {
+      parts.push({
+        a: rand(0, Math.PI * 2),
+        v: rand(30, 170),
+        size: rand(1.0, 2.6),
+        pal: Math.random() < 0.2 ? 1 : (Math.random() < 0.18 ? 2 : 3)
+      });
+    }
+    bursts.push({ x: x, y: y, start: now, parts: parts });
+    lightPulseAt = now;
+  }
+
+  function stepWishes(t) {
+    for (var i = wishes.length - 1; i >= 0; i--) {
+      if (t - wishes[i].start >= wishes[i].dur) {
+        createBurst(wishes[i].x1, wishes[i].y1, t);
+        wishes.splice(i, 1);
+      }
+    }
+    for (var j = bursts.length - 1; j >= 0; j--) {
+      if (t - bursts[j].start > 1400) bursts.splice(j, 1);
+    }
+  }
+
+  function bez(p0x, p0y, p1x, p1y, p2x, p2y, u) {
+    var m = 1 - u;
+    return {
+      x: m * m * p0x + 2 * m * u * p1x + u * u * p2x,
+      y: m * m * p0y + 2 * m * u * p1y + u * u * p2y
+    };
+  }
+
+  function drawWishes(t) {
+    var k, u, uu, pos, a, size, w, b, p, px, py;
+    ctx.globalCompositeOperation = 'lighter';
+
+    for (var i = 0; i < wishes.length; i++) {
+      w = wishes[i];
+      u = Math.max(0, Math.min(1, (t - w.start) / w.dur));
+      var c1x = w.x0 + (w.x1 - w.x0) * 0.12;
+      var c1y = Math.min(w.y0, w.y1) - 130;
+      var tail = Math.max(0, u - 0.14);
+      var head = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, u);
+      var tailPos = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, tail);
+      ctx.beginPath();
+      for (k = 0; k <= 12; k++) {
+        uu = tail + (u - tail) * (k / 12);
+        pos = bez(w.x0, w.y0, c1x, c1y, w.x1, w.y1, uu);
+        if (k === 0) ctx.moveTo(pos.x, pos.y); else ctx.lineTo(pos.x, pos.y);
+      }
+      var grad = ctx.createLinearGradient(tailPos.x, tailPos.y, head.x, head.y);
+      grad.addColorStop(0, 'rgba(255,217,122,0)');
+      grad.addColorStop(0.55, 'rgba(255,228,160,.5)');
+      grad.addColorStop(1, 'rgba(255,248,220,.95)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 2.1;
+      ctx.lineCap = 'round';
+      ctx.globalAlpha = 1;
+      ctx.stroke();
+      ctx.drawImage(treeSprites[3], head.x - 6, head.y - 6, 12, 12);
+    }
+
+    for (var j = 0; j < bursts.length; j++) {
+      b = bursts[j];
+      u = Math.min(1, (t - b.start) / 900);
+      var fade = Math.pow(1 - u, 1.2);
+      var flashR = 26 + 96 * u;
+      var fg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, flashR);
+      fg.addColorStop(0, 'rgba(255,242,205,' + (0.6 * Math.pow(1 - u, 1.6)).toFixed(3) + ')');
+      fg.addColorStop(1, 'rgba(255,242,205,0)');
+      ctx.fillStyle = fg;
+      ctx.fillRect(b.x - flashR, b.y - flashR, flashR * 2, flashR * 2);
+      for (k = 0; k < b.parts.length; k++) {
+        p = b.parts[k];
+        px = b.x + Math.cos(p.a) * p.v * u * 0.85;
+        py = b.y + Math.sin(p.a) * p.v * u * 0.85 + 90 * u * u;
+        size = p.size * 7 * (1 - u * 0.3);
+        ctx.globalAlpha = fade;
+        ctx.drawImage(treeSprites[p.pal], px - size / 2, py - size / 2, size, size);
+      }
+    }
+    ctx.globalAlpha = 1;
+    ctx.globalCompositeOperation = 'source-over';
+  }
+
   var frameCount = 0;
 
   function frame(t) {
@@ -364,6 +480,8 @@
     stepSky(t, dt);
     updateTree(t);
     drawTree(t);
+    stepWishes(t);
+    drawWishes(t);
     requestAnimationFrame(frame);
   }
 
@@ -393,6 +511,19 @@
       pointer.active = true;
     }, { passive: true });
     canvasEl.addEventListener('pointerleave', function () { pointer.active = false; });
+    canvasEl.addEventListener('pointerdown', function (ev) {
+      pointer.x = ev.clientX;
+      pointer.y = ev.clientY;
+      pointer.active = true;
+      if (state.stage === 'ending') {
+        spawnWish(ev.clientX, ev.clientY);
+        if (navigator.vibrate) {
+          try { navigator.vibrate(8); } catch (e) { /* 忽略 */ }
+        }
+      } else {
+        advanceText();
+      }
+    });
     requestAnimationFrame(frame);
   }
 
@@ -509,10 +640,6 @@
     }
   }
 
-  function spawnWish(x, y) {
-    state.wishCount += 1;
-  }
-
   function finishGather() {
     treeStart = performance.now() - TREE_GATHER_MS - 100;
   }
@@ -582,9 +709,23 @@
     check('ending 12-25 says 圣诞快乐', !!(window.__xmas.endingLinesFor &&
       window.__xmas.endingLinesFor(new Date(2026, 11, 25)).join('').indexOf('圣诞快乐') >= 0));
 
+    /* 读文案时点屏幕 = 翻页，不应许愿 */
+    state.stage = 'lit';
+    state.textIndex = 0;
+    state.wishCount = 0;
+    showText(0);
+    spawnWish(10, 10);
+    check('tap while reading advances', state.wishCount === 0 && state.textIndex === 1);
+
+    showEnding(new Date(2026, 11, 11));
     var w = state.wishCount;
-    spawnWish(100, 100);
-    check('wish count +1', state.wishCount === w + 1);
+    spawnWish(100, 300);
+    check('wish at ending +1', state.wishCount === w + 1 &&
+      !!(window.__xmas.wishes && window.__xmas.wishes.length >= 1));
+    check('first wish shows wishLine', el('hint').textContent.indexOf('和你有关') >= 0);
+    if (window.__xmas.stepWishes) window.__xmas.stepWishes(performance.now() + 5000);
+    check('wish bursts into particles', !!(window.__xmas.bursts && window.__xmas.bursts.length >= 1 &&
+      window.__xmas.bursts[0].parts.length >= 40));
 
     var external = [].slice.call(document.querySelectorAll('script[src],link[href],img[src],audio[src]'))
       .some(function (node) {
@@ -621,9 +762,13 @@
     lightUp: lightUp,
     advanceText: advanceText,
     spawnWish: spawnWish,
+    stepWishes: stepWishes,
+    createBurst: createBurst,
     showEnding: showEnding,
     showPrompt: showPrompt,
-    endingLinesFor: endingLinesFor
+    endingLinesFor: endingLinesFor,
+    get wishes() { return wishes; },
+    get bursts() { return bursts; }
   };
 
   var params = new URLSearchParams(location.search);
