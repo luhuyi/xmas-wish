@@ -57,15 +57,17 @@
   }
   #btnLight:active{transform:scale(.96);}
   #textBlock{
-    position:absolute;left:6%;right:6%;top:50%;transform:translateY(-50%);
-    display:flex;flex-direction:column;align-items:center;gap:14px;
+    position:absolute;left:3%;right:3%;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:16px;
+    padding:48px 10px;border-radius:50%;
+    background:radial-gradient(ellipse 68% 60% at 50% 50%, rgba(3,6,14,.8), rgba(3,6,14,.45) 55%, rgba(3,6,14,0) 76%);
     opacity:0;transition:opacity .55s ease;
   }
   #textBlock .line{
     font-family:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",serif;
-    font-size:19px;line-height:1.9;letter-spacing:.05em;
+    font-size:18px;line-height:1.95;letter-spacing:.03em;
     color:var(--ink);
-    text-shadow:0 1px 12px rgba(0,0,0,.65);
+    text-shadow:0 1px 10px rgba(0,0,0,.9), 0 0 26px rgba(0,0,0,.55);
     opacity:0;transform:translateY(8px);
     transition:opacity .5s ease, transform .5s ease;
   }
@@ -76,15 +78,24 @@
     opacity:0;transition:opacity .6s ease;
   }
   #endingBlock{
-    position:absolute;left:7%;right:7%;top:50%;transform:translateY(-50%);
-    display:none;flex-direction:column;align-items:center;gap:12px;
+    position:absolute;left:4%;right:4%;top:50%;transform:translateY(-50%);
+    display:none;flex-direction:column;align-items:center;gap:10px;
+    pointer-events:auto;padding:34px 12px;border-radius:44px;
+    background:radial-gradient(ellipse at center, rgba(3,6,14,.74), rgba(3,6,14,.4) 58%, rgba(3,6,14,0) 78%);
+  }
+  .ghostBtn{
+    pointer-events:auto;margin-top:14px;appearance:none;cursor:pointer;
+    border:1px solid rgba(255,217,122,.38);background:rgba(255,217,122,.06);
+    color:var(--gold);font-size:12.5px;letter-spacing:.2em;text-indent:.2em;
+    padding:10px 22px;border-radius:999px;
   }
   #endingBlock p{
     font-family:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",serif;
-    font-size:18px;line-height:1.85;letter-spacing:.04em;
+    font-size:17px;line-height:1.9;letter-spacing:.03em;
+    text-shadow:0 1px 10px rgba(0,0,0,.92), 0 0 24px rgba(0,0,0,.5);
   }
-  #endingBlock .sig{margin-top:12px;font-size:15px;color:var(--rose);}
-  #endingBlock .date{font-size:11px;letter-spacing:.3em;color:rgba(248,242,228,.45);}
+  #endingBlock .sig{margin-top:10px;font-size:15px;color:var(--rose);}
+  #endingBlock .date{font-size:12px;letter-spacing:.32em;color:rgba(248,242,228,.78);text-shadow:0 1px 8px rgba(0,0,0,.9);}
   #muteBtn{
     pointer-events:auto;position:absolute;top:calc(12px + env(safe-area-inset-top));
     right:calc(12px + env(safe-area-inset-right));
@@ -144,7 +155,7 @@
     ],
     wishPrompt: '点一颗星星，替我许个愿。',
     wishLine: '其实我许的愿，和你有关。',
-    ending: ['Merry Christmas，刘老师。', '距离圣诞还有 {n} 天，我想和你一起过。', '如果你也愿意，回我一个字就好。'],
+    ending: ['Merry Christmas，刘老师。', '距离圣诞还有 {n} 天，', '我想和你一起过。', '如果你也愿意，回我一个字就好。'],
     signature: '—— 喜欢你的小陆',
     dateLine: '2026.12.11'
   };
@@ -317,6 +328,7 @@
   function drawTree(t) {
     var lit = state.stage !== 'gather';
     var breathe = 0.72 + 0.28 * Math.sin(t * 0.0016);
+    var pulse = lightPulseAt ? Math.max(0, 1 - (t - lightPulseAt) / 600) * 0.55 : 0;
     var s, p, a, tw, size;
 
     ctx.globalCompositeOperation = 'lighter';
@@ -324,7 +336,7 @@
       var cx = W / 2;
       var midY = (H * 0.19 + H * 0.76) / 2;
       var g = ctx.createRadialGradient(cx, midY, 0, cx, midY, Math.min(W, H * 0.72) * 0.95);
-      g.addColorStop(0, 'rgba(255,214,130,' + (0.10 * breathe).toFixed(3) + ')');
+      g.addColorStop(0, 'rgba(255,214,130,' + (0.10 * breathe + pulse * 0.28).toFixed(3) + ')');
       g.addColorStop(1, 'rgba(255,214,130,0)');
       ctx.globalAlpha = 1;
       ctx.fillStyle = g;
@@ -334,7 +346,7 @@
     for (var i = 0; i < treePoints.length; i++) {
       p = treePoints[i];
       tw = 0.62 + 0.38 * Math.sin(t * 0.0022 + p.phase * 3);
-      a = breathe * tw * (lit ? 0.95 : 0.85) * p.depth;
+      a = (breathe * tw * (lit ? 0.95 : 0.85) + pulse) * p.depth;
       size = p.size * (lit ? 5.2 : 4.9) * (0.78 + 0.4 * p.depth);
       ctx.globalAlpha = a;
       ctx.drawImage(treeSprites[lit ? p.pal : 4], p.x - size / 2, p.y - size / 2, size, size);
@@ -393,7 +405,16 @@
     return Math.ceil((xmas - startOfDay(now)) / 86400000);
   }
 
-  function endingLines(now) {
+  function nowDate() {
+    var q = new URLSearchParams(location.search).get('date');
+    if (q) {
+      var p = q.split('-');
+      if (p.length === 3) return new Date(+p[0], +p[1] - 1, +p[2], 12);
+    }
+    return new Date();
+  }
+
+  function endingLinesFor(now) {
     var n = daysUntilChristmas(now);
     return COPY.ending.map(function (line) {
       if (line.indexOf('{n}') >= 0) {
@@ -411,6 +432,7 @@
     a.classList.remove('show'); b.classList.remove('show');
     a.textContent = seg.a;
     b.textContent = seg.b;
+    el('hint').style.opacity = i < 3 ? '1' : '0';
     requestAnimationFrame(function () {
       a.classList.add('show');
       setTimeout(function () { b.classList.add('show'); }, 220);
@@ -418,12 +440,14 @@
   }
 
   function showPrompt() {
+    state.stage = 'prompt';
     var block = el('textBlock');
     block.style.opacity = '1';
     el('textA').textContent = COPY.wishPrompt;
     el('textB').textContent = '';
     el('textA').classList.add('show');
     el('textB').classList.remove('show');
+    el('hint').style.opacity = '1';
   }
 
   function showEnding(now) {
@@ -432,7 +456,7 @@
     el('hint').style.opacity = '0';
     var box = el('endingBlock');
     box.innerHTML = '';
-    endingLines(now || new Date()).forEach(function (line, idx) {
+    endingLinesFor(now || nowDate()).forEach(function (line, idx) {
       var p = document.createElement('p');
       p.textContent = line;
       if (idx === 0) p.style.color = 'var(--gold)';
@@ -446,17 +470,29 @@
     date.className = 'date';
     date.textContent = COPY.dateLine;
     box.appendChild(date);
+    var again = document.createElement('button');
+    again.type = 'button';
+    again.className = 'ghostBtn';
+    again.textContent = '再许一个愿';
+    again.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      box.style.display = 'none';
+      el('hint').style.opacity = '1';
+    });
+    box.appendChild(again);
     box.style.display = 'flex';
   }
+
+  var lightPulseAt = 0;
 
   function lightUp() {
     if (state.stage !== 'gather') return;
     state.stage = 'lit';
     state.textIndex = 0;
+    lightPulseAt = performance.now();
     el('titleBlock').classList.add('hide');
     el('btnLight').classList.add('hide');
     el('muteBtn').style.display = 'flex';
-    el('hint').style.opacity = '1';
     showText(0);
   }
 
@@ -466,8 +502,10 @@
         state.textIndex += 1;
         showText(state.textIndex);
       } else {
-        showEnding(new Date());
+        showPrompt();
       }
+    } else if (state.stage === 'prompt') {
+      showEnding(nowDate());
     }
   }
 
@@ -487,7 +525,7 @@
     if (demo === 'ready' || demo === 'gather') return;
     lightUp();
     if (demo === 'ending') {
-      for (var i = 0; i < COPY.segments.length; i++) advanceText();
+      for (var i = 0; i < COPY.segments.length + 1; i++) advanceText();
     } else if (demo === 'text') {
       advanceText();
     }
@@ -529,9 +567,20 @@
 
     lightUp();
     check('lightUp -> lit, text 0', state.stage === 'lit' && state.textIndex === 0);
+    check('btnLight hidden', el('btnLight').classList.contains('hide'));
+    check('segment 0 in DOM', el('textA').textContent === COPY.segments[0].a &&
+      el('textB').textContent === COPY.segments[0].b);
     for (var i = 0; i < COPY.segments.length; i++) advanceText();
-    check('after 5 advances -> ending', state.stage === 'ending');
+    check('after 5 advances -> wishPrompt', state.stage === 'prompt' &&
+      el('textA').textContent === COPY.wishPrompt);
+    advanceText();
+    check('after 6 advances -> ending', state.stage === 'ending');
     check('ending shows 喜欢你的小陆', el('endingBlock').innerText.indexOf('喜欢你的小陆') >= 0);
+    check('ending has 一起过', el('endingBlock').innerText.indexOf('一起过') >= 0);
+    check('ending 12-11 has 14 days', !!(window.__xmas.endingLinesFor &&
+      window.__xmas.endingLinesFor(new Date(2026, 11, 11)).join('').indexOf('还有 14 天') >= 0));
+    check('ending 12-25 says 圣诞快乐', !!(window.__xmas.endingLinesFor &&
+      window.__xmas.endingLinesFor(new Date(2026, 11, 25)).join('').indexOf('圣诞快乐') >= 0));
 
     var w = state.wishCount;
     spawnWish(100, 100);
@@ -573,7 +622,8 @@
     advanceText: advanceText,
     spawnWish: spawnWish,
     showEnding: showEnding,
-    showPrompt: showPrompt
+    showPrompt: showPrompt,
+    endingLinesFor: endingLinesFor
   };
 
   var params = new URLSearchParams(location.search);
