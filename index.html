@@ -1,0 +1,318 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#060a18">
+<title>星愿圣诞树</title>
+<style>
+  :root{
+    --ink:#f8f2e4;
+    --gold:#ffd97a;
+    --rose:#ffb6c4;
+    --night:#060a18;
+    --night2:#131f3a;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  html,body{height:100%;}
+  body{
+    background:radial-gradient(120% 90% at 50% 18%, var(--night2) 0%, var(--night) 62%, #03050d 100%);
+    color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;
+    overflow:hidden;
+    overscroll-behavior:none;
+    -webkit-tap-highlight-color:transparent;
+    touch-action:none;
+    user-select:none;
+  }
+  #scene{position:fixed;inset:0;width:100%;height:100%;display:block;}
+  #overlay{
+    position:fixed;inset:0;
+    display:flex;flex-direction:column;align-items:center;justify-content:center;
+    padding:calc(18px + env(safe-area-inset-top)) 22px calc(22px + env(safe-area-inset-bottom));
+    text-align:center;
+    pointer-events:none;
+  }
+  #titleBlock{
+    position:absolute;top:11%;left:0;right:0;
+    display:flex;flex-direction:column;align-items:center;gap:10px;
+    transition:opacity .8s ease, transform .8s ease;
+  }
+  #titleBlock h1{
+    font-family:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",serif;
+    font-weight:500;font-size:26px;letter-spacing:.34em;text-indent:.34em;
+    color:var(--gold);text-shadow:0 0 18px rgba(255,217,122,.38);
+  }
+  #titleBlock p{
+    font-size:12.5px;letter-spacing:.14em;color:rgba(248,242,228,.66);
+  }
+  #btnLight{
+    pointer-events:auto;position:absolute;bottom:13%;
+    appearance:none;border:1px solid rgba(255,217,122,.5);
+    background:linear-gradient(180deg, rgba(255,217,122,.16), rgba(255,217,122,.05));
+    color:var(--gold);font-size:14px;letter-spacing:.22em;text-indent:.22em;
+    padding:13px 30px;border-radius:999px;cursor:pointer;
+    box-shadow:0 0 24px rgba(255,217,122,.18), inset 0 0 18px rgba(255,217,122,.08);
+    transition:opacity .5s ease, transform .15s ease;
+  }
+  #btnLight:active{transform:scale(.96);}
+  #textBlock{
+    position:absolute;left:6%;right:6%;top:50%;transform:translateY(-50%);
+    display:flex;flex-direction:column;align-items:center;gap:14px;
+    opacity:0;transition:opacity .55s ease;
+  }
+  #textBlock .line{
+    font-family:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",serif;
+    font-size:19px;line-height:1.9;letter-spacing:.05em;
+    color:var(--ink);
+    text-shadow:0 1px 12px rgba(0,0,0,.65);
+    opacity:0;transform:translateY(8px);
+    transition:opacity .5s ease, transform .5s ease;
+  }
+  #textBlock .line.show{opacity:1;transform:translateY(0);}
+  #hint{
+    position:absolute;bottom:calc(10% + env(safe-area-inset-bottom));
+    font-size:11px;letter-spacing:.3em;text-indent:.3em;color:rgba(248,242,228,.4);
+    opacity:0;transition:opacity .6s ease;
+  }
+  #endingBlock{
+    position:absolute;left:7%;right:7%;top:50%;transform:translateY(-50%);
+    display:none;flex-direction:column;align-items:center;gap:12px;
+  }
+  #endingBlock p{
+    font-family:"Songti SC","STSong","Noto Serif CJK SC","Source Han Serif SC",serif;
+    font-size:18px;line-height:1.85;letter-spacing:.04em;
+  }
+  #endingBlock .sig{margin-top:12px;font-size:15px;color:var(--rose);}
+  #endingBlock .date{font-size:11px;letter-spacing:.3em;color:rgba(248,242,228,.45);}
+  #muteBtn{
+    pointer-events:auto;position:absolute;top:calc(12px + env(safe-area-inset-top));
+    right:calc(12px + env(safe-area-inset-right));
+    width:44px;height:44px;border-radius:50%;
+    border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);
+    color:var(--ink);font-size:17px;line-height:1;cursor:pointer;
+    display:none;align-items:center;justify-content:center;
+  }
+  .hide{opacity:0;pointer-events:none;}
+  #selftest{position:fixed;left:0;top:0;color:#9f9;font:12px monospace;z-index:9;}
+  @media (prefers-reduced-motion: reduce){
+    #titleBlock,#textBlock,#textBlock .line,#endingBlock{transition:none !important;}
+  }
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+
+<div id="overlay">
+  <div id="titleBlock">
+    <h1>星愿圣诞树</h1>
+    <p>12 月 11 日 · 写给刘老师</p>
+  </div>
+
+  <button id="btnLight" type="button">点亮星愿</button>
+
+  <div id="textBlock">
+    <div class="line" id="textA"></div>
+    <div class="line" id="textB"></div>
+  </div>
+  <div id="hint">轻 触 继 续</div>
+
+  <div id="endingBlock"></div>
+
+  <button id="muteBtn" type="button" aria-label="静音">♪</button>
+</div>
+
+<pre id="selftest" hidden></pre>
+
+<script>
+(function () {
+  'use strict';
+
+  var COPY = {
+    greeting: ['星愿圣诞树', '12 月 11 日 · 写给刘老师'],
+    segments: [
+      { a: '12 月 11 日，刘老师。', b: '今天降温了，出门记得把围巾系紧。' },
+      { a: '最近我总在想一个无解的问题——', b: '为什么所有的快乐，都以你为自变量。' },
+      { a: '如果心动也有 beta，', b: '那它大概只随你一个人波动。' },
+      { a: '别人在等圣诞行情，', b: '我其实一直在等你。' },
+      { a: '愿你期末像牛市，一路向上；', b: '愿你心情像复利，越滚越暖。' }
+    ],
+    wishPrompt: '点一颗星星，替我许个愿。',
+    wishLine: '其实我许的愿，和你有关。',
+    ending: ['Merry Christmas，刘老师。', '距离圣诞还有 {n} 天，我想和你一起过。', '如果你也愿意，回我一个字就好。'],
+    signature: '—— 喜欢你的小陆',
+    dateLine: '2026.12.11'
+  };
+
+  var state = { stage: 'gather', textIndex: -1, wishCount: 0, muted: false };
+  var el = function (id) { return document.getElementById(id); };
+
+  function startOfDay(d) {
+    return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  }
+
+  function daysUntilChristmas(now) {
+    var xmas = new Date(now.getFullYear(), 11, 25);
+    return Math.ceil((xmas - startOfDay(now)) / 86400000);
+  }
+
+  function endingLines(now) {
+    var n = daysUntilChristmas(now);
+    return COPY.ending.map(function (line) {
+      if (line.indexOf('{n}') >= 0) {
+        return n > 0 ? line.replace('{n}', String(n)) : '圣诞快乐，刘老师。';
+      }
+      return line;
+    });
+  }
+
+  function showText(i) {
+    var seg = COPY.segments[i];
+    var block = el('textBlock');
+    var a = el('textA'), b = el('textB');
+    block.style.opacity = '1';
+    a.classList.remove('show'); b.classList.remove('show');
+    a.textContent = seg.a;
+    b.textContent = seg.b;
+    requestAnimationFrame(function () {
+      a.classList.add('show');
+      setTimeout(function () { b.classList.add('show'); }, 220);
+    });
+  }
+
+  function showPrompt() {
+    var block = el('textBlock');
+    block.style.opacity = '1';
+    el('textA').textContent = COPY.wishPrompt;
+    el('textB').textContent = '';
+    el('textA').classList.add('show');
+    el('textB').classList.remove('show');
+  }
+
+  function showEnding(now) {
+    state.stage = 'ending';
+    el('textBlock').style.opacity = '0';
+    el('hint').style.opacity = '0';
+    var box = el('endingBlock');
+    box.innerHTML = '';
+    endingLines(now || new Date()).forEach(function (line, idx) {
+      var p = document.createElement('p');
+      p.textContent = line;
+      if (idx === 0) p.style.color = 'var(--gold)';
+      box.appendChild(p);
+    });
+    var sig = document.createElement('p');
+    sig.className = 'sig';
+    sig.textContent = COPY.signature;
+    box.appendChild(sig);
+    var date = document.createElement('p');
+    date.className = 'date';
+    date.textContent = COPY.dateLine;
+    box.appendChild(date);
+    box.style.display = 'flex';
+  }
+
+  function lightUp() {
+    if (state.stage !== 'gather') return;
+    state.stage = 'lit';
+    state.textIndex = 0;
+    el('titleBlock').classList.add('hide');
+    el('btnLight').classList.add('hide');
+    el('muteBtn').style.display = 'flex';
+    el('hint').style.opacity = '1';
+    showText(0);
+  }
+
+  function advanceText() {
+    if (state.stage === 'lit') {
+      if (state.textIndex < COPY.segments.length - 1) {
+        state.textIndex += 1;
+        showText(state.textIndex);
+      } else {
+        showEnding(new Date());
+      }
+    }
+  }
+
+  function spawnWish(x, y) {
+    state.wishCount += 1;
+  }
+
+  function presetDemo() {
+    var q = new URLSearchParams(location.search);
+    var demo = q.get('demo');
+    if (!demo) return;
+    lightUp();
+    if (demo === 'ending') {
+      for (var i = 0; i < COPY.segments.length; i++) advanceText();
+    } else if (demo === 'text') {
+      advanceText();
+    }
+  }
+
+  function runSelfTest() {
+    var out = [];
+    var ok = true;
+    function check(name, cond) {
+      out.push((cond ? 'PASS' : 'FAIL') + ' ' + name);
+      if (!cond) ok = false;
+    }
+
+    check('days 12-11 = 14', daysUntilChristmas(new Date(2026, 11, 11)) === 14);
+    check('days 12-25 = 0', daysUntilChristmas(new Date(2026, 11, 25)) === 0);
+    check('days 12-26 < 0', daysUntilChristmas(new Date(2026, 11, 26)) < 0);
+    check('segments = 5', COPY.segments.length === 5);
+    check('greeting has 刘老师', COPY.greeting.join('').indexOf('刘老师') >= 0);
+    check('signature 喜欢你的小陆', COPY.signature.indexOf('喜欢你的小陆') >= 0);
+    check('ending has 一起过', COPY.ending.join('').indexOf('一起过') >= 0);
+    check('title rendered', document.body.innerText.indexOf('星愿圣诞树') >= 0);
+    check('initial stage gather', state.stage === 'gather');
+
+    lightUp();
+    check('lightUp -> lit, text 0', state.stage === 'lit' && state.textIndex === 0);
+    for (var i = 0; i < COPY.segments.length; i++) advanceText();
+    check('after 5 advances -> ending', state.stage === 'ending');
+    check('ending shows 喜欢你的小陆', el('endingBlock').innerText.indexOf('喜欢你的小陆') >= 0);
+
+    var w = state.wishCount;
+    spawnWish(100, 100);
+    check('wish count +1', state.wishCount === w + 1);
+
+    var external = [].slice.call(document.querySelectorAll('script[src],link[href],img[src],audio[src]'))
+      .some(function (node) {
+        var u = node.src || node.href || '';
+        return /^https?:\/\//i.test(u);
+      });
+    check('no external requests', !external);
+
+    var passed = out.filter(function (s) { return s.indexOf('PASS') === 0; }).length;
+    var summary = ok ? 'SELFTEST PASS ' + passed + '/' + out.length
+                     : 'SELFTEST FAIL ' + passed + '/' + out.length;
+    document.title = summary;
+    var pre = el('selftest');
+    pre.hidden = true;
+    pre.textContent = summary + '\n' + out.join('\n');
+    if (!ok && window.console) console.log(pre.textContent);
+  }
+
+  window.__xmas = {
+    COPY: COPY,
+    state: state,
+    daysUntilChristmas: daysUntilChristmas,
+    lightUp: lightUp,
+    advanceText: advanceText,
+    spawnWish: spawnWish,
+    showEnding: showEnding,
+    showPrompt: showPrompt
+  };
+
+  var params = new URLSearchParams(location.search);
+  if (params.get('selftest')) {
+    runSelfTest();
+  } else {
+    presetDemo();
+  }
+})();
+</script>
+</body>
+</html>
