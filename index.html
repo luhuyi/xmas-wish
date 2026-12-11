@@ -147,6 +147,114 @@
   var state = { stage: 'gather', textIndex: -1, wishCount: 0, muted: false };
   var el = function (id) { return document.getElementById(id); };
 
+  /* ---------- 夜空：星空与雪 ---------- */
+  var canvasEl = el('scene');
+  var ctx = canvasEl.getContext('2d');
+  var W = 1, H = 1, DPR = 1;
+  var skyStars = [];
+  var snowflakes = [];
+  var starSprite = null, snowSprite = null;
+  var lastT = 0;
+
+  function rand(a, b) { return a + Math.random() * (b - a); }
+
+  function makeSprite(rgb, halo) {
+    var size = 64;
+    var c = document.createElement('canvas');
+    c.width = c.height = size;
+    var g = c.getContext('2d');
+    var r = size / 2;
+    var grd = g.createRadialGradient(r, r, 0, r, r, r);
+    grd.addColorStop(0, 'rgba(' + rgb + ',1)');
+    grd.addColorStop(0.3, 'rgba(' + rgb + ',' + (halo || 0.7) + ')');
+    grd.addColorStop(1, 'rgba(' + rgb + ',0)');
+    g.fillStyle = grd;
+    g.beginPath();
+    g.arc(r, r, r, 0, Math.PI * 2);
+    g.fill();
+    return c;
+  }
+
+  function resizeCanvas() {
+    W = Math.max(1, window.innerWidth);
+    H = Math.max(1, window.innerHeight);
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvasEl.width = Math.round(W * DPR);
+    canvasEl.height = Math.round(H * DPR);
+    canvasEl.style.width = W + 'px';
+    canvasEl.style.height = H + 'px';
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  function initSky() {
+    var i;
+    skyStars = [];
+    for (i = 0; i < 120; i++) {
+      skyStars.push({
+        x: Math.random() * W,
+        y: Math.random() * H * 0.86,
+        r: rand(0.45, 1.5),
+        phase: rand(0, Math.PI * 2),
+        speed: rand(0.4, 1.3)
+      });
+    }
+    snowflakes = [];
+    for (i = 0; i < 140; i++) {
+      snowflakes.push({
+        x: Math.random() * W,
+        y: Math.random() * H,
+        r: rand(0.6, 2.2),
+        vy: rand(8, 26),
+        vx: rand(-5, 5),
+        phase: rand(0, Math.PI * 2),
+        alpha: rand(0.22, 0.62)
+      });
+    }
+  }
+
+  function stepSky(t, dt) {
+    var i, s, f, fs, size, a;
+    ctx.clearRect(0, 0, W, H);
+
+    ctx.globalCompositeOperation = 'lighter';
+    for (i = 0; i < skyStars.length; i++) {
+      s = skyStars[i];
+      a = 0.18 + 0.52 * (0.5 + 0.5 * Math.sin(t * 0.001 * s.speed + s.phase));
+      size = s.r * 7;
+      ctx.globalAlpha = a;
+      ctx.drawImage(starSprite, s.x - size / 2, s.y - size / 2, size, size);
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    for (i = 0; i < snowflakes.length; i++) {
+      f = snowflakes[i];
+      f.y += f.vy * dt / 1000;
+      f.x += (Math.sin(t * 0.0006 + f.phase) * 7 + f.vx) * dt / 1000;
+      if (f.y > H + 4) { f.y = -4; f.x = Math.random() * W; }
+      if (f.x < -6) f.x = W + 6;
+      if (f.x > W + 6) f.x = -6;
+      fs = f.r * 3.4;
+      ctx.globalAlpha = f.alpha;
+      ctx.drawImage(snowSprite, f.x - fs / 2, f.y - fs / 2, fs, fs);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function frame(t) {
+    var dt = lastT ? Math.min(32, t - lastT) : 16;
+    lastT = t;
+    stepSky(t, dt);
+    requestAnimationFrame(frame);
+  }
+
+  function bootSky() {
+    starSprite = makeSprite('255,246,214', 0.72);
+    snowSprite = makeSprite('222,238,255', 0.32);
+    resizeCanvas();
+    initSky();
+    requestAnimationFrame(frame);
+  }
+
   function startOfDay(d) {
     return new Date(d.getFullYear(), d.getMonth(), d.getDate());
   }
@@ -267,6 +375,12 @@
     check('ending has 一起过', COPY.ending.join('').indexOf('一起过') >= 0);
     check('title rendered', document.body.innerText.indexOf('星愿圣诞树') >= 0);
     check('initial stage gather', state.stage === 'gather');
+    check('skyStars 120', !!(window.__xmas.skyStars && window.__xmas.skyStars.length === 120));
+    check('snowflakes 140', !!(window.__xmas.snowflakes && window.__xmas.snowflakes.length === 140));
+    check('canvas backing size', Math.abs(el('scene').width - Math.min(devicePixelRatio, 2) * innerWidth) <= 1);
+    check('snow within viewport', !!(window.__xmas.snowflakes && window.__xmas.snowflakes.every(function (f) {
+      return f.y >= 0 && f.y <= innerHeight;
+    })));
 
     lightUp();
     check('lightUp -> lit, text 0', state.stage === 'lit' && state.textIndex === 0);
@@ -295,9 +409,17 @@
     if (!ok && window.console) console.log(pre.textContent);
   }
 
+  bootSky();
+  window.addEventListener('resize', function () {
+    resizeCanvas();
+    initSky();
+  });
+
   window.__xmas = {
     COPY: COPY,
     state: state,
+    get skyStars() { return skyStars; },
+    get snowflakes() { return snowflakes; },
     daysUntilChristmas: daysUntilChristmas,
     lightUp: lightUp,
     advanceText: advanceText,
