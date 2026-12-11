@@ -105,9 +105,23 @@
     display:none;align-items:center;justify-content:center;
   }
   .hide{opacity:0;pointer-events:none;}
+  #rotateHint{
+    position:fixed;inset:0;z-index:30;display:none;
+    align-items:center;justify-content:center;
+    background:#04070f;color:rgba(248,242,228,.8);
+    font-size:15px;letter-spacing:.28em;text-indent:.28em;
+  }
   #selftest{position:fixed;left:0;top:0;color:#9f9;font:12px monospace;z-index:9;}
   @media (prefers-reduced-motion: reduce){
     #titleBlock,#textBlock,#textBlock .line,#endingBlock{transition:none !important;}
+  }
+  @media (max-width: 360px){
+    #titleBlock h1{font-size:22px;}
+    #textBlock .line{font-size:16px;letter-spacing:.01em;}
+    #endingBlock p{font-size:15px;letter-spacing:.01em;}
+  }
+  @media (orientation: landscape) and (max-height: 520px) and (pointer: coarse){
+    #rotateHint{display:flex;}
   }
 </style>
 </head>
@@ -132,6 +146,8 @@
 
   <button id="muteBtn" type="button" aria-label="静音">♪</button>
 </div>
+
+<div id="rotateHint" aria-hidden="true">请 竖 屏 观 看</div>
 
 <pre id="selftest" hidden></pre>
 
@@ -162,6 +178,10 @@
 
   var state = { stage: 'gather', textIndex: -1, wishCount: 0, muted: false };
   var el = function (id) { return document.getElementById(id); };
+  var params = new URLSearchParams(location.search);
+  var reduceMotion = params.get('reduce') === '1' ||
+    !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  var quality = 'high';
 
   /* ---------- 夜空：星空与雪 ---------- */
   var canvasEl = el('scene');
@@ -215,7 +235,7 @@
       });
     }
     snowflakes = [];
-    for (i = 0; i < 140; i++) {
+    for (i = 0; i < (reduceMotion ? 70 : 140); i++) {
       snowflakes.push({
         x: Math.random() * W,
         y: Math.random() * H,
@@ -327,8 +347,8 @@
 
   function drawTree(t) {
     var lit = state.stage !== 'gather';
-    var breathe = 0.72 + 0.28 * Math.sin(t * 0.0016);
-    var pulse = lightPulseAt ? Math.max(0, 1 - (t - lightPulseAt) / 600) * 0.55 : 0;
+    var breathe = reduceMotion ? 0.9 : 0.72 + 0.28 * Math.sin(t * 0.0016);
+    var pulse = !reduceMotion && lightPulseAt ? Math.max(0, 1 - (t - lightPulseAt) / 600) * 0.55 : 0;
     var s, p, a, tw, size;
 
     ctx.globalCompositeOperation = 'lighter';
@@ -345,7 +365,7 @@
 
     for (var i = 0; i < treePoints.length; i++) {
       p = treePoints[i];
-      tw = 0.62 + 0.38 * Math.sin(t * 0.0022 + p.phase * 3);
+      tw = reduceMotion ? 0.85 : 0.62 + 0.38 * Math.sin(t * 0.0022 + p.phase * 3);
       a = (breathe * tw * (lit ? 0.95 : 0.85) + pulse) * p.depth;
       size = p.size * (lit ? 5.2 : 4.9) * (0.78 + 0.4 * p.depth);
       ctx.globalAlpha = a;
@@ -471,12 +491,45 @@
     ctx.globalCompositeOperation = 'source-over';
   }
 
+  /* ---------- 性能自适应 ---------- */
+  var perfLast = 0, perfSum = 0, perfN = 0;
+
+  function trimTree(keep) {
+    treePoints = treePoints.slice(0, Math.max(1200, Math.floor(treePoints.length * keep)));
+  }
+
+  function downgrade() {
+    if (quality === 'high') {
+      quality = 'mid';
+      trimTree(0.78);
+    } else if (quality === 'mid') {
+      quality = 'low';
+      trimTree(0.72);
+      snowflakes.length = Math.floor(snowflakes.length * 0.65);
+    }
+  }
+
+  function adaptQuality(t) {
+    if (reduceMotion) return;
+    if (perfLast) {
+      perfSum += t - perfLast;
+      perfN += 1;
+      if (perfN >= 90) {
+        if (perfSum / perfN > 22) downgrade();
+        perfSum = 0;
+        perfN = 0;
+      }
+    }
+    perfLast = t;
+  }
+
   var frameCount = 0;
 
   function frame(t) {
     var dt = lastT ? Math.min(32, t - lastT) : 16;
     lastT = t;
     frameCount++;
+    adaptQuality(t);
     stepSky(t, dt);
     updateTree(t);
     drawTree(t);
@@ -783,7 +836,8 @@
     check('title rendered', document.body.innerText.indexOf('星愿圣诞树') >= 0);
     check('initial stage gather', state.stage === 'gather');
     check('skyStars 120', !!(window.__xmas.skyStars && window.__xmas.skyStars.length === 120));
-    check('snowflakes 140', !!(window.__xmas.snowflakes && window.__xmas.snowflakes.length === 140));
+    var expectSnow = window.__xmas.reduceMotion ? 70 : 140;
+    check('snowflakes ' + expectSnow, !!(window.__xmas.snowflakes && window.__xmas.snowflakes.length === expectSnow));
     check('canvas backing size', Math.abs(el('scene').width - Math.min(devicePixelRatio, 2) * innerWidth) <= 1);
     check('snow within viewport', !!(window.__xmas.snowflakes && window.__xmas.snowflakes.every(function (f) {
       return f.y >= 0 && f.y <= innerHeight;
@@ -862,6 +916,16 @@
       });
     check('no external requests', !external);
 
+    check('no horizontal overflow', document.documentElement.scrollWidth <= innerWidth + 1);
+    var br = el('btnLight').getBoundingClientRect();
+    check('light button in viewport', br.left >= 0 && br.right <= innerWidth + 1 && br.bottom <= innerHeight + 1);
+    var mr = el('muteBtn').getBoundingClientRect();
+    check('mute button in viewport', mr.left >= 0 && mr.right <= innerWidth + 1 && mr.top >= 0);
+    var rh = el('rotateHint');
+    check('rotate hint hidden portrait', !!rh && getComputedStyle(rh).display === 'none');
+    check('quality exposed', ['high', 'mid', 'low'].indexOf(window.__xmas.quality) >= 0);
+    check('reduceMotion is boolean', typeof window.__xmas.reduceMotion === 'boolean');
+
     var passed = out.filter(function (s) { return s.indexOf('PASS') === 0; }).length;
     var summary = ok ? 'SELFTEST PASS ' + passed + '/' + out.length
                      : 'SELFTEST FAIL ' + passed + '/' + out.length;
@@ -873,11 +937,19 @@
   }
 
   bootSky();
-  window.addEventListener('resize', function () {
-    resizeCanvas();
-    initSky();
-    buildTree();
-  });
+  var resizeTimer = 0;
+  function onViewportResize() {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(function () {
+      resizeCanvas();
+      initSky();
+      buildTree();
+    }, 160);
+  }
+  window.addEventListener('resize', onViewportResize);
+  if (window.visualViewport) {
+    window.visualViewport.addEventListener('resize', onViewportResize);
+  }
 
   window.__xmas = {
     COPY: COPY,
@@ -885,6 +957,8 @@
     get skyStars() { return skyStars; },
     get snowflakes() { return snowflakes; },
     get treePoints() { return treePoints; },
+    get quality() { return quality; },
+    get reduceMotion() { return reduceMotion; },
     gatherProgress: gatherProgress,
     daysUntilChristmas: daysUntilChristmas,
     lightUp: lightUp,
@@ -902,7 +976,6 @@
     get bursts() { return bursts; }
   };
 
-  var params = new URLSearchParams(location.search);
   if (params.get('selftest')) {
     runSelfTest();
   } else {
