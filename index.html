@@ -511,6 +511,10 @@
       pointer.active = true;
     }, { passive: true });
     canvasEl.addEventListener('pointerleave', function () { pointer.active = false; });
+    el('muteBtn').addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      toggleMute();
+    });
     canvasEl.addEventListener('pointerdown', function (ev) {
       pointer.x = ev.clientX;
       pointer.y = ev.clientY;
@@ -614,6 +618,108 @@
     box.style.display = 'flex';
   }
 
+  /* ---------- 八音盒 BGM（Jingle Bells，公版旋律）---------- */
+  var audio = {
+    ctx: null, master: null, initialized: false, failed: false,
+    timer: 0, nextTime: 0, idx: 0, playing: false
+  };
+  var BEAT = 0.26;
+  var MELODY = [
+    [659.25, 1], [659.25, 1], [659.25, 2],
+    [659.25, 1], [659.25, 1], [659.25, 2],
+    [659.25, 1], [783.99, 1], [523.25, 1], [587.33, 1], [659.25, 4],
+    [698.46, 1], [698.46, 1], [698.46, 1], [698.46, 1],
+    [698.46, 1], [659.25, 1], [659.25, 1], [659.25, 1],
+    [587.33, 1], [587.33, 1], [659.25, 1], [587.33, 1], [783.99, 3]
+  ];
+
+  function updateMuteBtn() {
+    var b = el('muteBtn');
+    if (!b) return;
+    b.style.opacity = state.muted ? '.38' : '1';
+    b.setAttribute('aria-label', state.muted ? '取消静音' : '静音');
+  }
+
+  function initAudio() {
+    if (audio.initialized) return true;
+    if (audio.failed) return false;
+    try {
+      var AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) throw new Error('no webaudio');
+      audio.ctx = new AC();
+      audio.master = audio.ctx.createGain();
+      audio.master.gain.value = state.muted ? 0 : 0.18;
+      audio.master.connect(audio.ctx.destination);
+      audio.initialized = true;
+      if (audio.ctx.state === 'suspended' && audio.ctx.resume) {
+        audio.ctx.resume().catch(function () {});
+      }
+      updateMuteBtn();
+    } catch (e) {
+      audio.failed = true;
+      audio.initialized = false;
+      state.muted = true;
+      updateMuteBtn();
+    }
+    return audio.initialized;
+  }
+
+  function playNote(freq, when, dur) {
+    var c = audio.ctx;
+    var o1 = c.createOscillator();
+    var o2 = c.createOscillator();
+    var g = c.createGain();
+    o1.type = 'triangle';
+    o1.frequency.value = freq;
+    o2.type = 'sine';
+    o2.frequency.value = freq * 2;
+    g.gain.setValueAtTime(0.0001, when);
+    g.gain.exponentialRampToValueAtTime(0.5, when + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0006, when + Math.max(0.5, dur * 1.5));
+    o1.connect(g); o2.connect(g); g.connect(audio.master);
+    o1.start(when); o2.start(when);
+    o1.stop(when + dur * 1.6 + 0.2);
+    o2.stop(when + dur * 1.6 + 0.2);
+  }
+
+  function schedule() {
+    if (!audio.initialized || !audio.ctx) return;
+    var now = audio.ctx.currentTime;
+    while (audio.nextTime < now + 0.7) {
+      var n = MELODY[audio.idx % MELODY.length];
+      playNote(n[0], audio.nextTime, n[1] * BEAT);
+      audio.nextTime += n[1] * BEAT;
+      audio.idx += 1;
+    }
+  }
+
+  function startBGM() {
+    if (!initAudio() || audio.playing) return;
+    audio.playing = true;
+    audio.nextTime = audio.ctx.currentTime + 0.12;
+    audio.idx = 0;
+    audio.timer = setInterval(schedule, 180);
+    schedule();
+  }
+
+  function toggleMute() {
+    state.muted = !state.muted;
+    if (audio.master) audio.master.gain.value = state.muted ? 0 : 0.18;
+    updateMuteBtn();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!audio.playing || !audio.ctx) return;
+    if (document.hidden) {
+      clearInterval(audio.timer);
+      audio.timer = 0;
+    } else {
+      audio.nextTime = audio.ctx.currentTime + 0.1;
+      audio.timer = setInterval(schedule, 180);
+      schedule();
+    }
+  });
+
   var lightPulseAt = 0;
 
   function lightUp() {
@@ -625,6 +731,7 @@
     el('btnLight').classList.add('hide');
     el('muteBtn').style.display = 'flex';
     showText(0);
+    startBGM();
   }
 
   function advanceText() {
@@ -697,6 +804,27 @@
     check('btnLight hidden', el('btnLight').classList.contains('hide'));
     check('segment 0 in DOM', el('textA').textContent === COPY.segments[0].a &&
       el('textB').textContent === COPY.segments[0].b);
+
+    var aud = window.__xmas.audio;
+    check('audio initialized', !!(aud && aud.initialized === true));
+    var m0 = state.muted, gMuted = null;
+    if (window.__xmas.toggleMute && aud && aud.master) {
+      window.__xmas.toggleMute();
+      gMuted = aud.master.gain.value;
+      window.__xmas.toggleMute();
+    }
+    check('mute sets gain 0', !!aud && gMuted === 0 && state.muted === m0);
+
+    var origAC = window.AudioContext;
+    var failOk = true;
+    if (aud) { aud.initialized = false; aud.failed = false; aud.ctx = null; aud.master = null; }
+    window.AudioContext = function () { throw new Error('no audio'); };
+    try {
+      if (window.__xmas.initAudio) window.__xmas.initAudio(); else failOk = false;
+    } catch (e) { failOk = false; }
+    window.AudioContext = origAC;
+    check('audio failure tolerated', failOk && !!aud && aud.failed === true);
+
     for (var i = 0; i < COPY.segments.length; i++) advanceText();
     check('after 5 advances -> wishPrompt', state.stage === 'prompt' &&
       el('textA').textContent === COPY.wishPrompt);
@@ -764,6 +892,9 @@
     spawnWish: spawnWish,
     stepWishes: stepWishes,
     createBurst: createBurst,
+    audio: audio,
+    initAudio: initAudio,
+    toggleMute: toggleMute,
     showEnding: showEnding,
     showPrompt: showPrompt,
     endingLinesFor: endingLinesFor,
